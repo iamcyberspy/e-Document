@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ระบบ e-Document ลงนามดิจิทัล</title>
+
+<!-- ── External Libraries ── -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<!-- PDF.js สำหรับอ่านและเรนเดอร์ PDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+  /* ── Google Font: Sarabun (Thai) + Playfair Display ── */
+  @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=Playfair+Display:wght@700&display=swap');
+
+  :root {
+    --ink:        #0d2137;
+    --ink-light:  #1e3a5f;
+    --accent:     #c8963e;
+    --accent-lt:  #f0d49a;
+    --paper:      #faf8f4;
+    --paper-dk:   #f0ece4;
+    --border:     #d4c9b8;
+    --shadow:     0 4px 24px rgba(13,33,55,.12);
+    --sig-color:  #0a2060;   /* หมึกลายเซ็น: น้ำเงินเข้ม */
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    font-family: 'Sarabun', sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    min-height: 100vh;
+    background-image:
+      radial-gradient(ellipse 80% 60% at 50% -10%, rgba(200,150,62,.08) 0%, transparent 70%),
+      url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23c8963e' fill-opacity='0.04'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  }
+
+  /* ── Typography ── */
+  .brand-title {
+    font-family: 'Playfair Display', serif;
+    letter-spacing: -.5px;
+  }
+
+  /* ── Card ── */
+  .card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+  }
+
+  /* ── Form Input ── */
+  .form-input {
+    width: 100%;
+    padding: .65rem 1rem;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    background: var(--paper);
+    font-family: 'Sarabun', sans-serif;
+    font-size: 1rem;
+    color: var(--ink);
+    transition: border-color .2s, box-shadow .2s;
+    outline: none;
+  }
+  .form-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(200,150,62,.15);
+  }
+
+  /* ── Upload Zone ── */
+  #uploadZone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    background: var(--paper);
+    cursor: pointer;
+    transition: all .25s;
+    position: relative;
+  }
+  #uploadZone:hover, #uploadZone.drag-over {
+    border-color: var(--accent);
+    background: rgba(200,150,62,.06);
+  }
+  #uploadZone input[type="file"] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+
+  /* ── Canvas Wrapper (scrollable) ── */
+  #canvasWrapper {
+    width: 100%;
+    max-height: 600px;
+    overflow-y: auto;
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    background: #e8e4dc;
+    position: relative;
+    /* custom scrollbar */
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent) transparent;
+  }
+  #canvasWrapper::-webkit-scrollbar { width: 6px; }
+  #canvasWrapper::-webkit-scrollbar-thumb {
+    background: var(--accent); border-radius: 99px;
+  }
+
+  #signCanvas {
+    display: block;
+    touch-action: none;   /* สำคัญ! ป้องกัน scroll ขณะวาด */
+    cursor: crosshair;
+    width: 100%;
+  }
+
+  /* ── Buttons ── */
+  .btn-primary {
+    background: linear-gradient(135deg, var(--ink-light), var(--ink));
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: .75rem 2rem;
+    font-family: 'Sarabun', sans-serif;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .2s, transform .15s;
+    display: inline-flex; align-items: center; gap: .5rem;
+  }
+  .btn-primary:hover:not(:disabled) { opacity: .88; transform: translateY(-1px); }
+  .btn-primary:disabled { opacity: .6; cursor: not-allowed; transform: none; }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--ink-light);
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    padding: .65rem 1.4rem;
+    font-family: 'Sarabun', sans-serif;
+    font-size: .95rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all .2s;
+    display: inline-flex; align-items: center; gap: .5rem;
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-accent {
+    background: linear-gradient(135deg, #c8963e, #a07030);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: .75rem 2rem;
+    font-family: 'Sarabun', sans-serif;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .2s, transform .15s;
+    display: inline-flex; align-items: center; gap: .5rem;
+  }
+  .btn-accent:hover:not(:disabled) { opacity: .88; transform: translateY(-1px); }
+  .btn-accent:disabled { opacity: .6; cursor: not-allowed; }
+
+  /* ── Step Badge ── */
+  .step-badge {
+    width: 28px; height: 28px;
+    background: var(--ink-light);
+    color: #fff;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: .8rem; font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  /* ── Spinner ── */
+  .spinner {
+    width: 18px; height: 18px;
+    border: 2.5px solid rgba(255,255,255,.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Signature Hint ── */
+  #sigHint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: #9b8f7f;
+    gap: .5rem;
+    transition: opacity .3s;
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 640px) {
+    #canvasWrapper { max-height: 420px; }
+  }
+
+  /* ── Fade-in animation ── */
+  .fade-in { animation: fadeUp .5s ease both; }
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(16px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+</style>
+</head>
+
+<body class="py-8 px-4">
+
+<!-- ════════════════════════════════════════════════
+     HEADER
+════════════════════════════════════════════════ -->
+<header class="max-w-3xl mx-auto mb-8 text-center fade-in">
+  <div class="inline-flex items-center gap-2 mb-3">
+    <!-- Seal Icon -->
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <circle cx="20" cy="20" r="18" stroke="#1e3a5f" stroke-width="1.5"/>
+      <circle cx="20" cy="20" r="13" stroke="#c8963e" stroke-width="1"/>
+      <path d="M20 10l2.35 7.23H30l-6.17 4.48 2.35 7.23L20 24.46l-6.18 4.48 2.35-7.23L10 17.23h7.65z" fill="#c8963e"/>
+    </svg>
+    <h1 class="brand-title text-3xl" style="color:var(--ink)">e-Document</h1>
+  </div>
+  <p class="text-base" style="color:#4a6080">ระบบลงนามเอกสารดิจิทัล — Digital Signature System</p>
+  <div class="mt-3 mx-auto" style="width:60px;height:2px;background:linear-gradient(90deg,var(--accent),transparent)"></div>
+</header>
+
+<!-- ════════════════════════════════════════════════
+     MAIN CARD
+════════════════════════════════════════════════ -->
+<main class="max-w-3xl mx-auto card p-6 md:p-8 fade-in" style="animation-delay:.1s">
+
+  <!-- ── Step 1: ข้อมูลเอกสาร ── -->
+  <section class="mb-7">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="step-badge">1</div>
+      <h2 class="text-lg font-semibold" style="color:var(--ink)">ข้อมูลเอกสาร</h2>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-sm font-medium mb-1.5" style="color:#4a6080">
+          ชื่อเอกสาร / เรื่อง <span class="text-red-500">*</span>
+        </label>
+        <input type="text" id="docTitle" class="form-input"
+               placeholder="เช่น หนังสือขออนุมัติโครงการ..."/>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1.5" style="color:#4a6080">
+          ชื่อ-นามสกุล ผู้ลงนาม <span class="text-red-500">*</span>
+        </label>
+        <input type="text" id="signerName" class="form-input"
+               placeholder="เช่น นายสมชาย ใจดี..."/>
+      </div>
+    </div>
+  </section>
+
+  <hr style="border-color:var(--border)" class="my-6"/>
+
+  <!-- ── Step 2: อัปโหลดเอกสาร ── -->
+  <section class="mb-7">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="step-badge">2</div>
+      <h2 class="text-lg font-semibold" style="color:var(--ink)">อัปโหลดเอกสาร</h2>
+    </div>
+
+    <div id="uploadZone" class="p-8 text-center" onclick="document.getElementById('fileInput').click()">
+      <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.pdf" />
+      <svg class="mx-auto mb-3" width="40" height="40" fill="none" viewBox="0 0 40 40">
+        <rect x="2" y="2" width="36" height="36" rx="8" stroke="#c8963e" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <path d="M20 26V14M14 20l6-6 6 6" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p class="font-medium" style="color:var(--ink)">คลิก หรือ ลากไฟล์มาวางที่นี่</p>
+      <p class="text-sm mt-1" style="color:#9b8f7f">รองรับ JPG, PNG, PDF (อ่านเฉพาะหน้าแรก)</p>
+    </div>
+
+    <!-- ชื่อไฟล์ที่เลือก -->
+    <p id="fileName" class="text-sm mt-2 text-center hidden" style="color:var(--accent)"></p>
+  </section>
+
+  <hr style="border-color:var(--border)" class="my-6"/>
+
+  <!-- ── Step 3: ลงลายเซ็น ── -->
+  <section class="mb-7">
+    <div class="flex items-center justify-between mb-5">
+      <div class="flex items-center gap-3">
+        <div class="step-badge">3</div>
+        <h2 class="text-lg font-semibold" style="color:var(--ink)">ลงลายเซ็นบนเอกสาร</h2>
+      </div>
+      <button class="btn-ghost text-sm" id="clearBtn" onclick="clearSignature()">
+        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+        </svg>
+        ล้างลายเซ็น
+      </button>
+    </div>
+
+    <!-- Canvas พื้นที่เซ็น -->
+    <div id="canvasWrapper">
+      <!-- Hint overlay (ซ่อนเมื่อเริ่มวาด) -->
+      <div id="sigHint">
+        <svg width="48" height="48" fill="none" viewBox="0 0 48 48">
+          <path d="M8 38c4-4 8-8 14-10l18-18a4 4 0 015.66 5.66L27.66 34C25.66 40 21.66 44 17.66 44" stroke="#c8963e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="38" cy="10" r="4" stroke="#1e3a5f" stroke-width="1.5"/>
+        </svg>
+        <p class="text-sm font-medium">อัปโหลดเอกสารก่อน จากนั้นวาดลายเซ็นด้านบน</p>
+      </div>
+      <canvas id="signCanvas"></canvas>
+    </div>
+
+    <!-- Tip -->
+    <p class="text-xs mt-2 text-center" style="color:#9b8f7f">
+      💡 ใช้เมาส์หรือนิ้ว (Touch) วาดลายเซ็นบนเอกสารได้เลย • เส้นหมึกสีน้ำเงินเข้ม
+    </p>
+  </section>
+
+  <hr style="border-color:var(--border)" class="my-6"/>
+
+  <!-- ── Submit ── -->
+  <div class="flex flex-col sm:flex-row gap-3 justify-end">
+    <button class="btn-ghost" onclick="resetAll()">
+      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+      </svg>
+      เริ่มใหม่
+    </button>
+    <button id="submitBtn" class="btn-accent" onclick="submitDocument()">
+      <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      บันทึกเอกสารลงนาม
+    </button>
+  </div>
+</main>
+
+<!-- Footer -->
+<footer class="max-w-3xl mx-auto mt-6 text-center text-xs" style="color:#9b8f7f">
+  ระบบ e-Document Digital Signature — ขับเคลื่อนด้วย Google Apps Script &amp; Google Workspace
+</footer>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     JAVASCRIPT — Logic ทั้งหมด
+══════════════════════════════════════════════════════════ -->
+<script>
+// ── ตั้งค่า PDF.js Worker ──────────────────────────────────
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+// ── State ──────────────────────────────────────────────────
+const canvas  = document.getElementById("signCanvas");
+const ctx     = canvas.getContext("2d");
+const wrapper = document.getElementById("canvasWrapper");
+
+let isDrawing        = false;   // กำลังวาดอยู่หรือเปล่า
+let hasSigned        = false;   // เคยวาดลายเซ็นแล้วหรือยัง
+let documentLoaded   = false;   // โหลดเอกสารลง canvas แล้วหรือยัง
+let documentSnapshot = null;    // ImageData snapshot ของเอกสาร (ไม่รวมลายเซ็น)
+let lastX = 0, lastY = 0;
+
+// ── Drag & Drop บน Upload Zone ────────────────────────────
+const uploadZone = document.getElementById("uploadZone");
+uploadZone.addEventListener("dragover",  e => { e.preventDefault(); uploadZone.classList.add("drag-over"); });
+uploadZone.addEventListener("dragleave", ()=> uploadZone.classList.remove("drag-over"));
+uploadZone.addEventListener("drop", e => {
+  e.preventDefault();
+  uploadZone.classList.remove("drag-over");
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+
+// ── File Input Change ──────────────────────────────────────
+document.getElementById("fileInput").addEventListener("change", e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+// ──────────────────────────────────────────────────────────
+/**
+ * handleFile — ตรวจสอบนามสกุลไฟล์ แล้วส่งไปยังฟังก์ชันที่เหมาะสม
+ */
+function handleFile(file) {
+  const name = file.name.toLowerCase();
+  document.getElementById("fileName").textContent = "📄 " + file.name;
+  document.getElementById("fileName").classList.remove("hidden");
+
+  if (name.endsWith(".pdf")) {
+    loadPDF(file);
+  } else if (name.match(/\.(jpg|jpeg|png)$/)) {
+    loadImage(file);
+  } else {
+    Swal.fire({
+      icon: "warning",
+      title: "ไฟล์ไม่รองรับ",
+      text: "กรุณาเลือกไฟล์ .jpg, .png หรือ .pdf เท่านั้น",
+      confirmButtonColor: "#1e3a5f"
+    });
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+/**
+ * loadPDF — ใช้ PDF.js อ่านหน้าแรกของ PDF แล้วเรนเดอร์ลง Canvas
+ */
+async function loadPDF(file) {
+  const loadingAlert = Swal.fire({
+    title: "กำลังโหลด PDF...",
+    allowOutsideClick: false,
+    didOpen: () => Swal.showLoading()
+  });
+
+  try {
+    // อ่านไฟล์เป็น ArrayBuffer
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf         = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+    // ดึงเฉพาะหน้าแรก (page index = 1)
+    const page     = await pdf.getPage(1);
+    const scale    = 1.5;   // ความละเอียดในการเรนเดอร์
+    const viewport = page.getViewport({ scale });
+
+    // ปรับขนาด Canvas ให้ตรงกับเอกสาร
+    canvas.width  = viewport.width;
+    canvas.height = viewport.height;
+
+    // เรนเดอร์ PDF ลง Canvas
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    // บันทึก snapshot ของเอกสาร (เพื่อ "ล้างลายเซ็น" ภายหลัง)
+    documentSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    documentLoaded   = true;
+
+    // ซ่อน Hint overlay
+    document.getElementById("sigHint").style.opacity = "0";
+
+    Swal.close();
+  } catch (err) {
+    Swal.fire({ icon: "error", title: "โหลด PDF ไม่สำเร็จ", text: err.message, confirmButtonColor: "#1e3a5f" });
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+/**
+ * loadImage — วาดรูปภาพ JPG/PNG ลง Canvas
+ */
+function loadImage(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      // ปรับขนาด Canvas ตามรูปภาพ (จำกัดความกว้างสูงสุดไว้ที่ wrapper)
+      const maxW    = wrapper.clientWidth || 800;
+      const ratio   = Math.min(1, maxW / img.width);
+      canvas.width  = img.width  * ratio;
+      canvas.height = img.height * ratio;
+
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      documentSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      documentLoaded   = true;
+      document.getElementById("sigHint").style.opacity = "0";
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ──────────────────────────────────────────────────────────
+//  Drawing — วาดลายเซ็น (Mouse + Touch)
+// ──────────────────────────────────────────────────────────
+
+/** แปลง event position ให้สัมพัทธ์กับ canvas (รองรับ scroll) */
+function getPos(e) {
+  const rect    = canvas.getBoundingClientRect();
+  const scaleX  = canvas.width  / rect.width;
+  const scaleY  = canvas.height / rect.height;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top)  * scaleY
+  };
+}
+
+function startDraw(e) {
+  if (!documentLoaded) return;
+  e.preventDefault();
+  isDrawing = true;
+  const pos = getPos(e);
+  lastX = pos.x; lastY = pos.y;
+
+  // ตั้งค่าสไตล์เส้นหมึก
+  ctx.strokeStyle = "#0a2060";   // น้ำเงินเข้ม (var --sig-color)
+  ctx.lineWidth   = 2.2;
+  ctx.lineCap     = "round";
+  ctx.lineJoin    = "round";
+  ctx.beginPath();
+  ctx.moveTo(lastX, lastY);
+}
+
+function draw(e) {
+  if (!isDrawing) return;
+  e.preventDefault();
+  const pos = getPos(e);
+  ctx.lineTo(pos.x, pos.y);
+  ctx.stroke();
+  lastX = pos.x; lastY = pos.y;
+  hasSigned = true;
+}
+
+function endDraw(e) {
+  if (!isDrawing) return;
+  isDrawing = false;
+  ctx.closePath();
+}
+
+// ── ผูก Event Listeners ──────────────────────────────────
+canvas.addEventListener("mousedown",  startDraw);
+canvas.addEventListener("mousemove",  draw);
+canvas.addEventListener("mouseup",    endDraw);
+canvas.addEventListener("mouseleave", endDraw);
+
+canvas.addEventListener("touchstart", startDraw, { passive: false });
+canvas.addEventListener("touchmove",  draw,       { passive: false });
+canvas.addEventListener("touchend",   endDraw);
+
+// ──────────────────────────────────────────────────────────
+/**
+ * clearSignature — ล้างเฉพาะลายเซ็น คืนเอกสารต้นฉบับ
+ */
+function clearSignature() {
+  if (!documentLoaded) {
+    Swal.fire({ icon: "info", title: "ยังไม่มีเอกสาร", text: "กรุณาอัปโหลดเอกสารก่อน", confirmButtonColor: "#1e3a5f" });
+    return;
+  }
+  // วาง snapshot เอกสารกลับไปแทนที่ (ลบลายเซ็น)
+  ctx.putImageData(documentSnapshot, 0, 0);
+  hasSigned = false;
+}
+
+// ──────────────────────────────────────────────────────────
+/**
+ * resetAll — เริ่มต้นใหม่ทั้งหมด
+ */
+function resetAll() {
+  Swal.fire({
+    title: "เริ่มใหม่?",
+    text: "ข้อมูลและลายเซ็นทั้งหมดจะถูกล้างออก",
+    icon: "question",
+    showCancelButton: true,
+    confirmButtonText: "ใช่, เริ่มใหม่",
+    cancelButtonText: "ยกเลิก",
+    confirmButtonColor: "#1e3a5f",
+    cancelButtonColor:  "#c8963e"
+  }).then(result => {
+    if (!result.isConfirmed) return;
+    document.getElementById("docTitle").value   = "";
+    document.getElementById("signerName").value = "";
+    document.getElementById("fileName").textContent = "";
+    document.getElementById("fileName").classList.add("hidden");
+    document.getElementById("fileInput").value  = "";
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.width  = 0;
+    canvas.height = 0;
+    documentLoaded   = false;
+    documentSnapshot = null;
+    hasSigned        = false;
+    document.getElementById("sigHint").style.opacity = "1";
+  });
+}
+
+// ──────────────────────────────────────────────────────────
+/**
+ * submitDocument — ตรวจสอบข้อมูล แล้วส่งไปยัง Backend (Code.gs)
+ */
+async function submitDocument() {
+  const docTitle   = document.getElementById("docTitle").value.trim();
+  const signerName = document.getElementById("signerName").value.trim();
+
+  // ── Validation ──
+  if (!docTitle) {
+    Swal.fire({ icon: "warning", title: "กรุณากรอกชื่อเอกสาร", confirmButtonColor: "#1e3a5f" });
+    document.getElementById("docTitle").focus();
+    return;
+  }
+  if (!signerName) {
+    Swal.fire({ icon: "warning", title: "กรุณากรอกชื่อผู้ลงนาม", confirmButtonColor: "#1e3a5f" });
+    document.getElementById("signerName").focus();
+    return;
+  }
+  if (!documentLoaded) {
+    Swal.fire({ icon: "warning", title: "กรุณาอัปโหลดเอกสาร", text: "ต้องอัปโหลดเอกสารก่อนทำการลงนาม", confirmButtonColor: "#1e3a5f" });
+    return;
+  }
+  if (!hasSigned) {
+    Swal.fire({ icon: "warning", title: "กรุณาลงลายเซ็น", text: "วาดลายเซ็นของท่านบนเอกสารก่อนบันทึก", confirmButtonColor: "#1e3a5f" });
+    return;
+  }
+
+  // ── Loading State ──
+  const btn = document.getElementById("submitBtn");
+  btn.disabled = true;
+  btn.innerHTML = `
+    <div class="spinner"></div>
+    กำลังบันทึก...
+  `;
+
+  try {
+    // ── แปลง Canvas → Base64 ──
+    const imageBase64 = canvas.toDataURL("image/png");
+
+    // ── ส่งข้อมูลไปยัง Backend (google.script.run) ──
+    // google.script.run จะทำงานเมื่อ Deploy เป็น Web App บน Google Apps Script จริง
+    google.script.run
+      .withSuccessHandler(handleSuccess)
+      .withFailureHandler(handleError)
+      .saveSignedDocument({ imageBase64, docTitle, signerName });
+
+  } catch (err) {
+    handleError(err);
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+/**
+ * handleSuccess — รับผลลัพธ์จาก Backend เมื่อสำเร็จ
+ */
+function handleSuccess(result) {
+  resetSubmitBtn();
+  if (result.success) {
+    Swal.fire({
+      icon:  "success",
+      title: "บันทึกสำเร็จ! 🎉",
+      html:  `
+        <p class="text-base">${result.message}</p>
+        <a href="${result.url}" target="_blank"
+           class="inline-block mt-3 text-sm px-4 py-2 rounded-lg"
+           style="background:#1e3a5f;color:#fff">
+          เปิดดูไฟล์ใน Drive →
+        </a>`,
+      confirmButtonColor: "#1e3a5f",
+      confirmButtonText:  "เริ่มบันทึกใหม่"
+    }).then(() => resetAll());
+  } else {
+    Swal.fire({
+      icon: "error",
+      title: "เกิดข้อผิดพลาด",
+      text: result.message,
+      confirmButtonColor: "#c8963e"
+    });
+  }
+}
+
+/**
+ * handleError — รับ Error จาก Backend หรือ Network
+ */
+function handleError(err) {
+  resetSubmitBtn();
+  Swal.fire({
+    icon:  "error",
+    title: "เกิดข้อผิดพลาด",
+    text:  err.message || "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้ กรุณาลองใหม่",
+    confirmButtonColor: "#c8963e"
+  });
+}
+
+/** คืนสถานะปุ่ม Submit */
+function resetSubmitBtn() {
+  const btn = document.getElementById("submitBtn");
+  btn.disabled = false;
+  btn.innerHTML = `
+    <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    บันทึกเอกสารลงนาม
+  `;
+}
+</script>
+</body>
+</html>
